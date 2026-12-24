@@ -22,7 +22,24 @@ only the billboards and prints the value, and the answer is one number.
 
 **What the returning machine unblocks**, in the order the previous sessions' notes nominated:
 
-1. **#158 — re-derive `rebuild_query_ratio`.** The previous session's *main lead*, and the only
+1. ~~**#158 — re-derive `rebuild_query_ratio`.**~~ **The fit was broken, and the shipped 0.2 is
+   an artifact.** `calibrate`'s kept-tree arm moved every item to a FIXED destination while the
+   kept-grid arm rotated its own; `common::measure` auto-repeats and takes the minimum, so after
+   the first call the tree was moving items to where they already were. Counted, not argued
+   (`examples/calibrate_rotation_probe`): 3552 splits on sample 0, then **0, 0, 0**, against
+   ~4000 every sample when rotating. Fixing it moves the fit **0.2048 → 0.00005**, and
+   `$CAL_NOROTATE=1` keeps the old path measurable.
+   - The September note that this crossover is *"barely hardware-sensitive"* was reading the
+     artifact: 0.2048 reproduced to four significant figures on two machines that differ by
+     60-70 % on the culls underneath it (MEASURING.md § 9b).
+   - **The replacement is NOT 0.00005** — that is the lowest rung swept, and the fit now says so
+     instead of printing it as an answer. With the arm fixed the kept tree wins at no churn and
+     no query load at the calibrator's fixed radius (`high_churn` reads 0), so the threshold's
+     premise fails where it is fitted and the radius is a constant taken from one of the arms
+     (§ 8i). **Still open: re-derive with radius as an axis**, and settle how it interacts with
+     `grid_min_hits`, which is what actually gates the grid now. The default is left at 0.2
+     deliberately rather than replaced with a number from a sweep that did not bracket anything.
+1. ~~(superseded)~~ The previous session's *main lead*, and the only
    thing it was ever waiting for was this machine. The case for it is measured, not assumed:
    splitting every step against a per-act oracle put **76-86 % of the adaptive layer's shortfall
    in the CHOICE** and only 14-24 % in the lag. The threshold itself is suspect for a concrete

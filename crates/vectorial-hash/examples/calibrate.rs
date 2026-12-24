@@ -125,8 +125,28 @@ fn frame_costs(n: usize, churn: f64, radius: f64, n_queries: usize, leaf: usize)
 
     let mut tree = Tree3::new(world(), leaf);
     let refs: Vec<_> = items.iter().filter_map(|it| tree.insert_ref(*it)).collect();
+    // The destinations ROTATE, for the same reason the kept-grid arm below rotates its own and
+    // says so in a comment. `measure` auto-repeats: it grows `reps` until a timed interval is
+    // ~200k cycles and then calls the closure `reps` times per sample, taking the MINIMUM. With
+    // a fixed `dests[j]` only the very first call ever relocates anything — every later one
+    // moves each item to the position it already holds, and `update_ref` is O(1) exactly when
+    // an item has not left its leaf. Counted rather than argued
+    // (`examples/calibrate_rotation_probe`): fixed destinations commit 3552 splits on the first
+    // sample and **0, 0, 0** on the next three, while rotating ones commit ~4000 every sample.
+    // So this arm was being priced at a cull plus an empty update loop while the grid arm paid
+    // full relocation, and the crossover fitted from the comparison — `rebuild_query_ratio` —
+    // was biased toward the tree.
+    // `$CAL_NOROTATE=1` restores the old, wrong behaviour so the size of the defect stays
+    // measurable instead of being asserted from memory — the same trick `$STEALTH_REBUILD`
+    // plays for the stealth demo's index.
+    let norotate = std::env::var("CAL_NOROTATE").is_ok();
+    let mut tround = 0usize;
     let keep = common::measure(4, || {
-        for (j, &i) in movers.iter().enumerate() { tree.update_ref(refs[i], |c| c.p = dests[j]); }
+        for (j, &i) in movers.iter().enumerate() {
+            let d = if norotate { dests[j] } else { dests[(j + tround) % dests.len().max(1)] };
+            tree.update_ref(refs[i], |c| c.p = d);
+        }
+        tround += 1;
         let mut acc = 0usize;
         for q in &qs { acc += tree.cull(&Sphere3::new(q.x, q.y, q.z, radius)).len(); }
         std::hint::black_box(acc);
@@ -230,7 +250,12 @@ fn main() {
     // the kept tree wins at every churn level; the fluid demo (one neighbour query PER
     // PARTICLE) sits at the other end of that axis, and there the rebuild takes the frame.
     const N: usize = 20_000;
-    let query_loads = [16usize, 256, 4096, N / 4];
+    // Reaches down to a single cull per tick. The old floor was 16, and once the kept-tree arm
+    // was made to relocate on every call the grid won at that floor — so the fit reported
+    // 16/20000 = 0.001 and that is not a crossover, it is the edge of the swept range wearing a
+    // measurement's clothes. A sweep whose answer lands on an endpoint has not bracketed
+    // anything; see the guard where the ratio is fitted.
+    let query_loads = [1usize, 4, 16, 64, 256, 1024, 4096, N / 4];
     println!("
   churn x queries/frame - winner of the whole frame, and by how much");
     println!("  (each cell names the winner of THREE: keep = tree+ItemRef, REBUILD = refilled grid,");
@@ -275,7 +300,17 @@ fn main() {
         if rebuild < keep { old_ratio = old_ratio.min(q as f64 / N as f64); }
     }
     if !rebuild_query_ratio.is_finite() { rebuild_query_ratio = f64::MAX; }
-    println!("  -> the grid takes the frame from {rebuild_query_ratio:.3} queries per item per tick");
+    // A fit that lands on the lowest rung has not found a crossover: it has found that the
+    // sweep starts too high, and the true value is somewhere below. Reporting the endpoint as
+    // the answer would be quoting the experiment's own range back as a property of the machine.
+    let floor_rung = query_loads[0] as f64 / N as f64;
+    let pinned_low = rebuild_query_ratio.is_finite() && rebuild_query_ratio <= floor_rung * 1.001;
+    println!("  -> the grid takes the frame from {rebuild_query_ratio:.4} queries per item per tick");
+    if pinned_low {
+        println!("     !! that is the LOWEST rung swept ({} cull(s) over {N} items), not a crossover.", query_loads[0]);
+        println!("     !! the grid already wins at every load tested, so the true value is below");
+        println!("     !! the range and this threshold is not what decides the choice here.");
+    }
     if old_ratio.is_finite() && old_ratio > rebuild_query_ratio {
         println!("     (the old rebuild-only model said {old_ratio:.3} — it was pricing a refill that no longer happens)");
     } else if !old_ratio.is_finite() {

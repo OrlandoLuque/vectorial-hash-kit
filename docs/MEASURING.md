@@ -522,6 +522,45 @@ threshold fitted at maximum churn **and one query extent**" — the policy reads
 three-axis surface. See § 8d for the other shape of this mistake: there, a ratio that *did* move
 turned out to depend on something not in the model either.
 
+## 9b. A timing constant that reproduces across machines to four figures is a suspect
+
+`rebuild_query_ratio` is a crossover: the query load at which the grid takes the frame from the
+kept tree. It is fitted from timings, so it should carry a machine's cache and bandwidth in it.
+It was measured at **0.2048** on an i7 laptop in September, and the note written at the time
+read *"that crossover is barely hardware-sensitive"* — and moved on.
+
+Re-measured on a Ryzen desktop in December it read **0.2048 again**. Four significant figures,
+two machines that disagree by 60-70 % on the 3D cull ops underneath it. That is not robustness.
+Nothing built out of two noisy timings reproduces like that unless the timings have stopped
+varying — which usually means one of them has stopped *measuring*.
+
+It had. `calibrate`'s kept-tree arm moved every item to a fixed destination, while the kept-grid
+arm rotated its own and carried a comment explaining why. `common::measure` auto-repeats — it
+grows `reps` until a timed interval is ~200k cycles, then calls the closure `reps` times per
+sample and takes the **minimum** — so after the first call the tree arm was moving each item to
+the position it already held, and `update_ref` is O(1) exactly when an item has not left its
+leaf. Counted rather than argued (`examples/calibrate_rotation_probe`): fixed destinations
+commit **3552 splits on sample 0 and 0, 0, 0** on the next three; rotating ones commit ~4000
+every sample. The tree was being charged for a cull plus an empty loop, the grid for full
+relocation, and the crossover was fitted from the comparison.
+
+Rotating it — `$CAL_NOROTATE=1` restores the old path so the defect stays measurable — moves the
+fit from **0.2048 to 0.00005**, a factor of four thousand.
+
+**So "it reproduces everywhere" belongs on the suspect list beside "it is suspiciously round".**
+The question to ask of a stable constant is not *is it stable* but *what would have to vary for
+it to move*; if the answer is "nothing in the inputs I can name", the measurement is probably not
+reading the inputs.
+
+**And the replacement is not 0.00005.** That is the lowest rung the sweep tests (1 cull over
+20 000 items), so it is the range's edge wearing a measurement's clothes; the fit now says so
+itself rather than printing it as an answer. With the arm fixed the kept tree wins at **no**
+churn and **no** query load at the calibrator's fixed radius — `high_churn` reads 0 — so the
+threshold's premise ("the tree wins until queries pile up") does not hold where it is being
+fitted, and the radius is a constant taken from one of the arms (§ 8i). The number cannot be
+re-derived at a single radius; it needs radius as an axis, exactly as `grid_tree_frontier`
+already learned.
+
 ## 10. A measured file must say which machine measured it
 
 Two files in this repo hold measured values that a later run is judged against: the regression
