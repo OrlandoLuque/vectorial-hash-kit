@@ -540,6 +540,40 @@ clock speed and nothing else. Cache sizes, memory bandwidth and core counts pass
 division untouched, and on a spatial-index workload they are most of what separates two machines.
 A normalised number from elsewhere is still a number from elsewhere.
 
+### 10b. The check earned its keep three months later, and a one-command control proved it right
+
+Returning to the main desktop on 2026-12-24, the gate read **+60 % to +73 % on all four 3D
+`cull` ops** against the committed baseline, with 2D culls unmoved and 2D k-NN 19-28 % *faster*.
+A structured pattern like that is not dispersion, and the obvious suspect was three months of
+compiler: rustc had gone **1.98.1 → 1.100.1** in the gap.
+
+It was not the compiler, and finding that out cost one command. `rustup` still had 1.98.0, so the
+same source was built and run on the same box with the old compiler:
+
+| op | rustc 1.100.1 | rustc 1.98.0 |
+| --- | ---: | ---: |
+| `cull_tree3_x64` | +67.9 % | +78.1 % |
+| `cull_octree3_x64` | +72.6 % | +73.8 % |
+| `cull_kdtree3_x64` | +72.1 % | +87.5 % |
+| `cull_tree2_x64` | +8.3 % | +0.8 % |
+
+Same pattern, same band, both compilers. So the difference is the **machine**, and the committed
+baseline — which predates fingerprinting and therefore cannot say where it came from — was never
+eligible to support a conclusion. `machine.rs` had already refused to issue one; the control only
+confirmed that the refusal was correct rather than merely cautious.
+
+**The transferable part is the shape of the control.** Two things changed between the two numbers
+(the machine and the compiler) and the comparison could not attribute to either. Holding one of
+them fixed is usually expensive — you cannot un-repair a desktop — but the *other* was a toolchain
+still sitting in `rustup`, so the cheap variable was the one to pin. Before attributing a
+multi-variable gap, ask which of the variables you can still set by hand.
+
+Saved properly afterwards (`--save --local --passes 7`), the machine's own floor gates cleanly,
+and the save log shows what a single pass would have frozen in: `build_quadtree2` read **1.16×**
+its floor on pass 1, `build_linear_quadtree` **1.19×**. The first run against that fresh floor
+still flagged two ops, and the confirmation pass found **both were transients** — which is § 8e
+restated as a procedure rather than a warning.
+
 The fix is `src/machine.rs`: a coarse, dependency-free fingerprint (`os/arch Nc HOST`) written
 into both file formats, and three states rather than two —
 

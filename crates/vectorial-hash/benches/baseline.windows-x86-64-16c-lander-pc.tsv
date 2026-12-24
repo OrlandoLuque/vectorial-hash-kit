@@ -1,0 +1,34 @@
+# vectorial-hash regression baseline — op<TAB>nanoseconds (min over passes, each itself min-of-N).
+# _calib is a fixed CPU loop; the gate compares op/_calib ratios to cancel clock scaling.
+# Regenerate with `--save [--passes N]`. More passes is strictly better: each one can only
+# lower a number toward the machine's uncontended floor, never raise it.
+# machine = windows/x86_64 16c LANDER-PC
+_calib	5149400
+build_tree3	4050800
+build_octree3	2932400
+build_morton3	669500
+build_kdtree3	1928200
+build_linear_octree3	922500
+cull_tree3_x64	70300
+cull_octree3_x64	64600
+cull_morton3_x64	36000
+cull_kdtree3_x64	50900
+cull_linear_octree3_x64	97700
+knn_tree3_k16_x256	501600
+knn_kdtree3_k16_x256	416000
+knn_linear_octree3_k16_x256	614200
+knn_morton3_k16_x256	522200
+knn_octree3_k16_x256	407800
+update_predicate_frame	2847700
+update_ref_frame	461600
+build_tree2	3710100
+build_quadtree2	2848500
+build_linear_quadtree	1022000
+cull_tree2_x64	47700
+cull_quadtree2_x64	44400
+cull_linear_quadtree_x64	65700
+knn_tree2_k16_x256	167800
+knn_quadtree2_k16_x256	141600
+knn_kdtree2_k16_x256	131200
+knn_linear_quadtree_k16_x256	233900
+knn_morton2_k16_x256	607600
