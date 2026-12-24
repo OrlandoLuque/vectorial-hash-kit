@@ -4,6 +4,41 @@ Future work queued for review. Nothing here is committed scope — prune,
 reprioritise, or drop freely. Items graduate into the per-crate roadmaps
 (e.g. `crates/vectorial-hash/README.md`) once picked up.
 
+## ★ 2026-12-24 — the machine is back, and what that unblocks
+
+Picked up after three months. `main` is clean, CI green on `618618a`, and the box under this
+session is the **Ryzen 7800X3D desktop** — not the i7 laptop that measured everything from
+2026-09-01 to 2026-09-21. `ClaudeNightSuspend` exists but is **inert** (last fired 2026-12-23
+02:00, no next run); the user asked for no suspension, so it is left alone rather than re-armed.
+
+**Queued at the user's request: the slime / impostor heading.** It was already written up under
+"Horde" below and nothing has changed about it — `heading = -rot` is derived and the atlas was
+dumped and measured correct, but **it has never been confirmed by eye**, and the automated check
+is recorded as insufficient rather than as agreement (four candidate offsets diffed against an
+all-3D reference: 20.04 / 19.97 / 20.01 / 20.21, a spread of 0.23 — noise, because a ten-pixel
+unit turned covers nearly the same pixels). It stays parked: **it needs a person at the screen,
+not another night of inference.** When that session happens, `J` toggles impostors, `I` rotates
+only the billboards and prints the value, and the answer is one number.
+
+**What the returning machine unblocks**, in the order the previous sessions' notes nominated:
+
+1. **#158 — re-derive `rebuild_query_ratio`.** The previous session's *main lead*, and the only
+   thing it was ever waiting for was this machine. The case for it is measured, not assumed:
+   splitting every step against a per-act oracle put **76-86 % of the adaptive layer's shortfall
+   in the CHOICE** and only 14-24 % in the lag. The threshold itself is suspect for a concrete
+   reason — 0.2 was fitted while the grid could still be chosen for queries that found nothing,
+   and `grid_min_hits` has since closed that door, so the two rules interact and the old fit was
+   made in a world that no longer exists.
+2. **Re-establish the measurement ground truth here.** `benches/baseline.tsv` (committed) and
+   `baseline.windows-x86-64-8c-desktop-*.tsv` (local) both exist, and `machine.rs` will refuse a
+   verdict against a foreign one rather than quietly comparing an i7 to this. Everything
+   published in that three-week window should be re-read here before any of it is quoted again.
+3. **#149 stays re-scoped: do not build the shadow-build/atomic swap.** It can address at most a
+   fifth of the shortfall, and #158 is where the other four fifths are.
+
+Still not mine to unblock: **#98** D\* Lite (the user's call), **#83** `building_tweak` SCALE and
+**#95** the touch UI on a device (both need eyes), plus the slime above.
+
 ## ★ 2026-09-02/03 — cooperative night 11: numbers you can trust on a machine you don't know
 
 Worked under one constraint the user set — *we are on a weaker laptop, be careful with
@@ -309,10 +344,11 @@ nobody names) is worth ~8×.
 **Still open here:** promote BIGMIN/LITMAX out of the example *if* an ordered-store index is ever
 built — today nothing in the kit uses a sorted key store, so they have no caller.
 
-## Horde — parked 2026-09-01, resume when the main machine is back
+## Horde — parked, and as of 2026-12-24 only the EYES part is still blocked
 
-The wall/ring geometry is finished and gated by tests. What is left needs the user's screen and
-their own hardware:
+The wall/ring geometry is finished and gated by tests. **The main machine is back** (Ryzen
+7800X3D; everything from 2026-09-01 onward was the i7 laptop), so item 3 is unblocked and items
+1-2 are the only ones left waiting, and they wait on a person looking at a screen:
 
 1. **Confirm the impostor heading by eye.** `heading = -rot` is *derived* (rotating the model by
    θ sends a local azimuth α to world α − θ, so the atlas cell wanted is `a_cam + rot` while the
@@ -329,9 +365,10 @@ their own hardware:
    one who can edit the constant are different, with a rebuild in between; each turned a
    round-trip into a keypress. `$HORDE_ATLAS` and `$HORDE_SHOT` are worth keeping — they are
    diagnostics, not scaffolding.
-3. **Re-measure on the main machine.** Nothing was benchmarked on 2026-09-01: that session ran
-   on a laptop with the main machine's disk attached externally, and MEASURING.md § 8e is
-   explicit that timings here would not be comparable to the committed baselines.
+3. ~~**Re-measure on the main machine.**~~ **UNBLOCKED 2026-12-24** — the desktop is back. This
+   is no longer a horde item but a repository-wide one: nothing between 2026-09-01 and
+   2026-09-21 was measured here, and `machine.rs` means the gate knows it. See the section at
+   the top of this file.
 
 ## ★ 2026-08-02/03 — the audit night, then cooperative night 8
 
