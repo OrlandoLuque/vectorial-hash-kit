@@ -175,7 +175,7 @@ impl RadixTrie {
         let (mut n, mut stack) = (0usize, vec![0usize]);
         while let Some(i) = stack.pop() {
             n += 1;
-            for k in 0..8 { let c = self.nodes[i].kids[k]; if c != u32::MAX { stack.push(c as usize); } }
+            for &c in &self.nodes[i].kids { if c != u32::MAX { stack.push(c as usize); } }
         }
         n
     }
@@ -199,7 +199,7 @@ impl RadixTrie {
             hist[k] += 1;
             if k == 0 { leaves += 1; } else { internal += 1; }
             items += nd.items.len();
-            for j in 0..8 { let c = nd.kids[j]; if c != u32::MAX { stack.push(c as usize); } }
+            for &c in &nd.kids { if c != u32::MAX { stack.push(c as usize); } }
         }
         (internal, leaves, hist, items)
     }
@@ -238,8 +238,7 @@ impl RadixTrie {
                 }
                 continue;
             }
-            for k in 0..8 {
-                let ch = node.kids[k];
+            for (k, &ch) in node.kids.iter().enumerate() {
                 if ch == u32::MAX { continue; }
                 let shift = DIGITS - 1 - dec;
                 let mut co = o;
@@ -271,8 +270,7 @@ impl RadixTrie {
             let side = 1u32 << (DIGITS - dec);
             if (0..3).any(|k| o[k] + side <= lo[k] || o[k] > hi[k]) { continue; }
             if dec == DIGITS { out.extend_from_slice(&node.items); continue; }
-            for k in 0..8 {
-                let c = node.kids[k];
+            for (k, &c) in node.kids.iter().enumerate() {
                 if c == u32::MAX { continue; }
                 let shift = DIGITS - 1 - dec;
                 let mut co = o;
