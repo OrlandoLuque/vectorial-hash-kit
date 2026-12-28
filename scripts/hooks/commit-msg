@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A commit message is published as surely as a file's contents, and the
+# pre-commit hook never sees it. tier1 terms only -- see --msg in the script.
+set -u
+s="$(git rev-parse --show-toplevel)/scripts/check-private.sh"
+[ -x "$s" ] || { echo "commit-msg: $s missing -- refusing to commit blind" >&2; exit 1; }
+"$s" --msg "$1" || exit 1

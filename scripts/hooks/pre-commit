@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Block a commit that would carry private terms or private files.
+#
+# Versioned on purpose: a hook kept only in .git/hooks/ is one fresh clone away
+# from not existing, and its absence is silent. Enable it per clone with
+#   git config core.hooksPath scripts/hooks
+# Check it is live with
+#   git config core.hooksPath          # -> scripts/hooks
+#
+# Bypass for one commit, deliberately: git commit --no-verify
+set -u
+s="$(git rev-parse --show-toplevel)/scripts/check-private.sh"
+[ -x "$s" ] || { echo "pre-commit: $s missing or not executable -- refusing to commit blind" >&2; exit 1; }
+"$s" --staged || {
+  echo "" >&2
+  echo "pre-commit: refused. Fix the finding above, or bypass with --no-verify if you" >&2
+  echo "are certain (for a tier2 word that is innocent: scripts/check-private.sh --bless)." >&2
+  exit 1
+}
