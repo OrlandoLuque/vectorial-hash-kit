@@ -214,8 +214,11 @@ keep-index vs rebuild, SoA vs AoS batch — the kit already has measured studies
   on the CPU vs brute force** over random spheres (a pass ⇒ hierarchy *and* refit
   AABBs correct). Measured (RTX 4080 SUPER, min-of-7, whole build/frame): **262k
   1.69 ms · 1 M 8.39 ms · 4 M 36.3 ms** (≈120–155 Mpts/s). So a **1 M-point BVH
-  rebuilds on the GPU in ~8 ms/frame** — the piece that lets a *moving* broad-phase
-  rebuild on-GPU each frame instead of leaning on the CPU keep-index. (The atomic
+  rebuilt on the GPU in ~8 ms/frame** *at this stage* — the piece that lets a *moving*
+  broad-phase rebuild on-GPU each frame instead of leaning on the CPU keep-index.
+  **Superseded twice since**, both by the sort underneath it: **4.4 ms** (hierarchical
+  scan) and then **~3.7 ms** (8-bit/4-pass) at 1 M — see [GPU.md](GPU.md). The figures
+  above are kept as the record of *this* step, not as the current build cost. (The atomic
   refit relies on the platform's atomic ordering for cross-workgroup visibility —
   correct on this NVIDIA hardware, as the brute-force verify confirms; a level-by-
   level refit would be spec-portable. Headroom: Onesweep scan, compressed nodes.)

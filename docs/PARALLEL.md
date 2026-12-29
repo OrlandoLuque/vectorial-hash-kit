@@ -266,10 +266,13 @@ flatten tail + allocator contention cap it). Handle `i` addresses `items[i]`, so
 regime, where `keep` skips the unmoved. Push to a **mostly-moving** cloud and it
 flips: a serial `update_ref` over *all* N loses to a parallel from-scratch build.
 And that build can now be the **GPU** — `gpu_lbvh_build_bench` builds a whole LBVH
-(Morton→radix→Karras→refit) **GPU-resident in ~8 ms/frame at 1 M**, verified by
+(Morton→radix→Karras→refit) **GPU-resident in ~4.4 ms/frame at 1 M**, verified by
 traversal-vs-brute. Since keep skips the unmoved, keep-cost ≈ linear in the moving
 fraction while the GPU rebuild is flat, so they cross at **f\* ≈ 16 % (262k) /
-12–14 % (1 M)** moving (and f\* *drops* with N). An **adaptive** policy — keep below
+12–14 % (1 M)** moving (and f\* *drops* with N). Both arms of that crossover were
+measured against the **4.4 ms** build; the 8-bit/4-pass sort has since taken it to
+**~3.7 ms** ([GPU.md](GPU.md)), and a cheaper rebuild can only move f\* **down** — so
+read the quoted f\* as a **ceiling**, not a re-measurement. An **adaptive** policy — keep below
 f\*, GPU rebuild above, with a **hysteresis** dead-band to stop thrashing at the
 boundary — beats *both* pure strategies on a varying load (1 M wave: adaptive 1020
 ms vs pure-GPU 1099 vs pure-keep 5227) and roughly halves the mode switches when

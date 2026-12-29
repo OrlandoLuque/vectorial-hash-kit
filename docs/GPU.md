@@ -43,7 +43,7 @@ cargo run -p vectorial-hash-demos --bin adaptive_broadphase --release   # ADAPT_
 | `gpu_visibility_bench` | GPU **line-of-sight** over STATIC occluders (segment-vs-AABB LBVH traversal), verified == CPU `segment_hit` (Δ 0) | **~1380×** the serial CPU; 1 ms one-time build — the *clean* GPU case |
 | `gpu_sort_bench` | GPU **bitonic sort** of Morton codes, verified == CPU sort | **slower** than the CPU sort (log² work + dispatch/pass) — the honest negative that motivated the radix |
 | `gpu_radix_bench` | GPU **stable LSD radix sort** of Morton codes (hierarchical scan), **4-bit×8 vs 8-bit×4** widths, verified == CPU sort | 8-bit/4-pass is **1.3–1.8× faster** than 4-bit/8-pass → **8–23× faster** than `sort_unstable` (1M **8.1×** · 4M 16.8× · **8M peak 22.6×** · 16M 17.2×) — fewer global passes, the portable Onesweep step |
-| `gpu_lbvh_build_bench` | the **whole LBVH built on the GPU** — Morton → radix → Karras → refit — verified by traversal-vs-brute | **1 M-point BVH in ~4.4 ms/frame** (262k 2.28 · 4M 13.0), all GPU-resident — the on-GPU per-frame rebuild |
+| `gpu_lbvh_build_bench` | the **whole LBVH built on the GPU** — Morton → radix → Karras → refit — verified by traversal-vs-brute | **1 M-point BVH in ~3.7 ms/frame** (262k 1.58 · 4M ~14) with the **8-bit/4-pass** sort — the 4-bit column it replaced read 2.28 · 4.40 · 12.98 — all GPU-resident, the on-GPU per-frame rebuild |
 | `gpu_lbvh_query_bench` | **closes the resident loop**: build the LBVH on GPU *and* query it on GPU (stack traversal over the GPU-built `children`/`aabb` buffers) — both **range-count** and **k-NN**, verified == brute force | range-count: 1 M pts, 4 096 q r=24 → GPU **0.32 ms** (12.8 M q/s) vs CPU `Tree3` cull 44.8 ms = **~140×**. **k-NN is the honest inverse**: GPU **~21 ms** vs CPU `Tree3` knn ~9 ms = **~2.3× SLOWER** — a per-thread k-buffer (O(k) find-max/insert) + divergent best-first traversal is GPU-hostile, unlike the branchless range-count reduction. So the GPU broadphase win is **range/count queries**; k-NN stays CPU. |
 
 The last one is the piece between the other two: `gpu_spatial_bench` builds the LBVH on the *CPU* then queries on GPU, and `gpu_lbvh_build_bench` builds on GPU but *verifies on the CPU*; `gpu_lbvh_query_bench` proves the GPU-built tree is queryable on the GPU with no CPU touch — a fully GPU-resident build→query broad-phase.
@@ -70,7 +70,10 @@ headline is the kernel only. The honest rule:
   GPU (a particle/DEM/flocking sim of one uniform rule), everything — grid, query,
   forces, integration — is on-GPU with no round-trip. `gpu_storm` = ~50× the CPU.
 - **◑ Moving data → it depends on the moving FRACTION** (now that the GPU-side
-  build is real — `gpu_lbvh_build_bench`, ~4.4 ms/frame at 1 M, all GPU-resident).
+  build is real — `gpu_lbvh_build_bench`, all GPU-resident). The paired figures
+  below are the **4-bit-sort** build (4.4 ms at 1 M), kept as a pair so both arms
+  come from one measurement window; the build is **~3.7 ms** today, which only
+  widens the GPU's margin — it is not a re-measurement of the CPU arm.
   - **Most of the cloud moves → GPU rebuild.** All-moving, per frame: GPU rebuild
     vs the CPU keep-index's *best case* (serial `update_ref` over all, ~no
     relocations): **262k 2.3 vs 5.7 ms · 1 M 4.4 vs 48.6 ms · 4 M 13 vs 452 ms** — a
