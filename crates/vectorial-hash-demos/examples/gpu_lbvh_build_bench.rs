@@ -429,24 +429,56 @@ async fn run() {
     // ---- CPU rivals on the SAME points: keep-index maintain vs full rebuild ----
     let world = Aabb::new(0.0, 0.0, 0.0, 1024.0, 1024.0, 1024.0);
     let items: Vec<QP> = pts.iter().map(|p| QP(Point3::new(p[0] as f64, p[1] as f64, p[2] as f64))).collect();
-    // keep-index: update_ref every item each frame. Use a TINY jitter (±0.25) so
-    // almost nothing crosses a leaf — this is the keep-index's *best case* (a
-    // near-pure serial O(1)-per-item pass, no relocations), the fairest floor to
-    // compare a parallel GPU full-rebuild against. Real motion only grows it
-    // (relocations pile on); env LBVH_JITTER overrides the amplitude.
+    // ---- The keep-index has TWO honest costs. This bench used to measure both and
+    // quote one for the headline and the other for f*, without saying so anywhere.
+    // Named:
+    //   FLOOR — sequential handle order, jitter 0. Nothing can leave its leaf and the
+    //           slot table is walked in order: the cheapest keeping can ever be. Its
+    //           job is the ADVERSARIAL control — if the GPU rebuild wins against
+    //           keep's best imaginable day, the conclusion is safe.
+    //   REAL  — hashed scatter, jitter `jit`. In a real sim the items that move are
+    //           scattered through the handle space (the horde's awake zombies are
+    //           wherever they are, not a contiguous prefix) and a fraction of them
+    //           really do cross a leaf. What a caller pays — and the ONLY arm f* may
+    //           be derived from, since f* answers "which policy do I pick", not
+    //           "how low can this possibly go".
+    // The gap is NOT tree surgery: with jitter 0 in both orders, relocations are
+    // impossible and the gap survives (the control prints it). It is ACCESS ORDER.
+    // O(1) in *operations* is not O(1) in *time* when a million of them are random
+    // slot touches and a miss costs ~100x an L1 hit; the GPU rebuild streams memory
+    // in order. So the access pattern is not a detail of this comparison — it is its
+    // dominant term. env LBVH_JITTER overrides the amplitude.
     let jit: f64 = std::env::var("LBVH_JITTER").ok().and_then(|s| s.parse().ok()).unwrap_or(0.25);
-    let mut tree = Tree3::<QP>::bulk_load(world, 8, items.iter().map(|q| QP(q.0)).collect());
-    let refs: Vec<ItemRef> = (0..n as u32).map(ItemRef).collect(); // bulk_load: handle i == item i
-    let mut jr = Rng(0x9E37_79B9);
-    let mut keep_ms = f64::MAX;
-    for _ in 0..5 {
-        let t = Instant::now();
-        for &rf in &refs {
-            let (dx, dy, dz) = (((jr.next() & 1) as f64 - 0.5) * 2.0 * jit, ((jr.next() & 1) as f64 - 0.5) * 2.0 * jit, ((jr.next() & 1) as f64 - 0.5) * 2.0 * jit);
-            tree.update_ref(rf, |q| q.0 = Point3::new((q.0.x + dx).clamp(1.0, 1023.0), (q.0.y + dy).clamp(1.0, 1023.0), (q.0.z + dz).clamp(1.0, 1023.0)));
+    // One pass for every arm, so the axes are named instead of implied. Each call
+    // gets a FRESH tree: the arms used to inherit the drift of whichever ran first.
+    let keep_pass = |scatter: bool, jitter: f64, movers: usize, reps: u32| -> f64 {
+        let mut tree = Tree3::<QP>::bulk_load(world, 8, items.iter().map(|q| QP(q.0)).collect());
+        let refs: Vec<ItemRef> = (0..n as u32).map(ItemRef).collect(); // bulk_load: handle i == item i
+        let mut jr = Rng(0x9E37_79B9);
+        let mut best = f64::MAX;
+        for _ in 0..reps {
+            let t = Instant::now();
+            for k in 0..movers {
+                let rf = if scatter { refs[k.wrapping_mul(2654435761) % n] } else { refs[k] };
+                let (dx, dy, dz) = (((jr.next() & 1) as f64 - 0.5) * 2.0 * jitter, ((jr.next() & 1) as f64 - 0.5) * 2.0 * jitter, ((jr.next() & 1) as f64 - 0.5) * 2.0 * jitter);
+                tree.update_ref(rf, |q| q.0 = Point3::new((q.0.x + dx).clamp(1.0, 1023.0), (q.0.y + dy).clamp(1.0, 1023.0), (q.0.z + dz).clamp(1.0, 1023.0)));
+            }
+            best = best.min(t.elapsed().as_secs_f64() * 1e3);
         }
-        keep_ms = keep_ms.min(t.elapsed().as_secs_f64() * 1e3);
-    }
+        best
+    };
+    let keep_floor = keep_pass(false, 0.0, n, 5);       // FLOOR
+    let keep_ord   = keep_pass(true,  0.0, n, 5);       // the control: order alone, relocations impossible
+    // The f* curve, measured on the REAL arm. The keep cost SKIPS unmoved items (its
+    // real edge), so it scales with the moving fraction; the GPU rebuild does not.
+    let fracs = [0.01f64, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 1.0];
+    let keep_at: Vec<(f64, f64)> = fracs.iter().map(|&f| (f, keep_pass(true, jit, ((n as f64) * f).round() as usize, 5))).collect();
+    let keep_real = keep_at.last().unwrap().1;          // REAL = the 100% row of the very curve f* comes from
+    // The same curve on the FLOOR definition, so BOTH crossovers are measured rather
+    // than one being extrapolated from the other by a ratio (the keep curve is not
+    // linear and locality does not scale uniformly with the fraction, so scaling f*
+    // by REAL/FLOOR would be arithmetic wearing a measurement's clothes).
+    let keep_at_floor: Vec<(f64, f64)> = fracs.iter().map(|&f| (f, keep_pass(false, 0.0, ((n as f64) * f).round() as usize, 5))).collect();
     // full CPU rebuild each frame (the parallel build is the fair rebuild rival).
     let mut rebuild_ms = f64::MAX;
     for _ in 0..5 {
@@ -462,49 +494,64 @@ async fn run() {
     println!("\nverified: full GPU-resident LBVH build ({n} points) — sort payload intact + BVH\ntraversal == brute force over 16 random spheres ✓\n");
     println!("moving-data broad-phase — per-frame cost ({n} points, min timing):");
     println!("  GPU rebuild  (Morton+radix+Karras+refit) : {ms:>8.2} ms   ({:.0} Mpts/s, GPU-resident)", n as f64 / (ms / 1e3) / 1e6);
-    println!("  CPU keep     (update_ref all, serial, jit {jit}) : {keep_ms:>8.2} ms   (keep's best case; real motion only grows it)", );
+    println!("  CPU keep FLOOR (sequential order, jitter 0)  : {keep_floor:>8.2} ms   (nothing can leave its leaf + in-order slots — keep's best imaginable day)");
+    println!("  CPU keep REAL  (scattered order, jitter {jit})  : {keep_real:>8.2} ms   (what a caller pays — f* below is derived from THIS arm)");
+    println!("    control    (scattered order, jitter 0)    : {keep_ord:>8.2} ms   → order ALONE costs {:.2}×, with relocations impossible,", keep_ord / keep_floor);
+    println!("      so the FLOOR→REAL gap of {:.2}× is ACCESS ORDER first and tree surgery second — O(1) ops is not O(1) time.", keep_real / keep_floor);
     println!("  CPU rebuild  ({rebuild_kind:<17})     : {rebuild_ms:>8.2} ms", );
-    let vs_keep = if ms < keep_ms { format!("the GPU rebuild BEATS the CPU keep-index {:.2}×", keep_ms / ms) } else { format!("the CPU keep-index still wins {:.2}×", ms / keep_ms) };
+    let vs_keep = if ms < keep_floor { format!("the GPU rebuild BEATS the CPU keep-index on BOTH arms — {:.2}× vs REAL, {:.2}× vs its FLOOR", keep_real / ms, keep_floor / ms) }
+        else if ms < keep_real { format!("the GPU rebuild beats keep's REAL cost {:.2}× but loses to its FLOOR {:.2}×", keep_real / ms, ms / keep_floor) }
+        else { format!("the CPU keep-index still wins {:.2}× even on its REAL arm", ms / keep_real) };
     let vs_reb  = if ms < rebuild_ms { format!("and beats the CPU rebuild {:.2}×", rebuild_ms / ms) } else { format!("while the CPU {rebuild_kind} rebuild is {:.2}× faster", ms / rebuild_ms) };
     println!("\n→ At {n} moving points, {vs_keep}, {vs_reb}.");
 
     // ---- Adaptive hybrid: keep-index below a moving-fraction threshold, GPU
     // rebuild above it, with a HYSTERESIS dead-band so it doesn't thrash at the
-    // boundary. The keep cost SKIPS unmoved items (its real edge), so it scales
-    // with the moving fraction; the GPU rebuild is fraction-independent. ----
-    let fracs = [0.01f64, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 1.0];
-    let mut keep_at: Vec<(f64, f64)> = Vec::new();
-    for &f in &fracs {
-        let movers = ((n as f64) * f).round() as usize;
-        let mut km = f64::MAX;
-        for _ in 0..3 {
-            let t = Instant::now();
-            for k in 0..movers {
-                let rf = refs[k.wrapping_mul(2654435761) % n];
-                let (dx, dy, dz) = (((jr.next() & 1) as f64 - 0.5) * 2.0 * jit, ((jr.next() & 1) as f64 - 0.5) * 2.0 * jit, ((jr.next() & 1) as f64 - 0.5) * 2.0 * jit);
-                tree.update_ref(rf, |q| q.0 = Point3::new((q.0.x + dx).clamp(1.0, 1023.0), (q.0.y + dy).clamp(1.0, 1023.0), (q.0.z + dz).clamp(1.0, 1023.0)));
-            }
-            km = km.min(t.elapsed().as_secs_f64() * 1e3);
-        }
-        keep_at.push((f, km));
-    }
-    // keep_cost(f): piecewise-linear over the samples, keep(0)=0.
-    let keep_cost = |f: f64| -> f64 {
+    // boundary. `keep_at` (the REAL arm) was measured above. ----
+    // cost_on(curve, f): piecewise-linear over the samples, keep(0)=0.
+    let cost_on = |curve: &[(f64, f64)], f: f64| -> f64 {
         let f = f.clamp(0.0, 1.0);
         let mut prev = (0.0f64, 0.0f64);
-        for &(x, y) in &keep_at {
+        for &(x, y) in curve {
             if f <= x { let t = if x > prev.0 { (f - prev.0) / (x - prev.0) } else { 0.0 }; return prev.1 + t * (y - prev.1); }
             prev = (x, y);
         }
-        keep_at.last().unwrap().1
+        curve.last().unwrap().1
     };
-    // crossover fraction f*: where keep_cost(f*) == the (flat) GPU build ms.
-    let fstar = { let (mut lo, mut hi) = (0.0f64, 1.0f64); for _ in 0..40 { let mid = 0.5 * (lo + hi); if keep_cost(mid) < ms { lo = mid; } else { hi = mid; } } 0.5 * (lo + hi) };
+    // crossover fraction f*: the FIRST crossing of the (flat) GPU build ms. This was a
+    // bisection, which assumes the curve is monotone in the fraction. It is not
+    // guaranteed to be — at 1 M points a min-of-5 still reads the 35% sample above the
+    // 50% one often enough to matter — and bisecting a non-monotone predicate is the
+    // exact defect `calibrate` carried for months (its trace read scan/index/scan and
+    // was believed anyway). A scan over the samples is well-defined either way.
+    let solve_fstar = |curve: &[(f64, f64)]| -> f64 {
+        let mut prev = (0.0f64, 0.0f64);
+        for &(x, y) in curve {
+            if y >= ms { let t = if y > prev.1 { (ms - prev.1) / (y - prev.1) } else { 0.0 }; return prev.0 + t * (x - prev.0); }
+            prev = (x, y);
+        }
+        1.0
+    };
+    // …and say so on the output when it happens, instead of quietly returning a number
+    // off a curve that doubled back: a non-monotone keep curve means the machine moved
+    // under the measurement, so every f* in this run is noise-limited, not precise.
+    let non_mono = |curve: &[(f64, f64)]| -> Option<(f64, f64, f64, f64)> {
+        curve.windows(2).find(|w| w[1].1 < w[0].1).map(|w| (w[0].0, w[0].1, w[1].0, w[1].1))
+    };
+    let keep_cost = |f: f64| -> f64 { cost_on(&keep_at, f) };   // the policy runs on REAL
+    let fstar = solve_fstar(&keep_at);
+    let fstar_floor = solve_fstar(&keep_at_floor);
 
     println!("\nADAPTIVE hybrid — keep-index (skips the unmoved) below f*, GPU rebuild above:");
-    println!("  moving fraction :   keep ms    (GPU rebuild is flat at {ms:.2} ms)");
+    println!("  moving fraction :   keep ms    (REAL arm: scattered order, jitter {jit} — GPU rebuild is flat at {ms:.2} ms)");
     for &(f, km) in &keep_at { println!("     {:>4.0}%        : {km:>8.2}   {}", f * 100.0, if km < ms { "keep wins" } else { "GPU wins" }); }
-    println!("  → crossover  f* ≈ {:.1}% moving  (below: keep cheaper · above: GPU cheaper)", fstar * 100.0);
+    println!("  → crossover  f* ≈ {:.1}% moving (REAL) · {:.1}% moving (FLOOR)  — below: keep cheaper · above: GPU cheaper.", fstar * 100.0, fstar_floor * 100.0);
+    println!("    BOTH are measured, not one scaled from the other. Quote REAL to pick a policy; quote\n    FLOOR only to ask 'does the GPU rebuild win even on keep's best day?'. Neither is 'the' f*.");
+    for (name, curve) in [("REAL", &keep_at), ("FLOOR", &keep_at_floor)] {
+        if let Some((x0, y0, x1, y1)) = non_mono(curve) {
+            println!("  ! WARNING: the {name} keep curve is NON-MONOTONE ({:.0}% costs {y0:.2} ms, {:.0}% costs {y1:.2} ms).\n    More of the population moving cannot cost less, so the machine moved under this run:\n    treat BOTH f* above as noise-limited, and do not publish them as a crossover.", x0 * 100.0, x1 * 100.0);
+        }
+    }
 
     // a 120-frame "wave": the moving fraction ramps 0→1→0. Total cost of each policy.
     let wave: Vec<f64> = (0..120).map(|i| { let x = i as f64 / 119.0; 1.0 - (2.0 * x - 1.0).abs() }).collect();
